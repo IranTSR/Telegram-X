@@ -80,6 +80,7 @@ jobs:
           sdk.dir=$ANDROID_SDK_ROOT
           rust.dir=$RUST_DIR
           keystore.file=$RUNNER_TEMP/keystore.properties
+          app.experimental=true
           app.id=org.thunderdog.challegram.debug
           app.name=Telegram X Debug
           app.download_url=https://github.com/IranTSR/Telegram-X/releases
