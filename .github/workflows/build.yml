@@ -10,6 +10,7 @@ permissions:
   contents: write
 
 env:
+  TERM: xterm
   EXPECTED_CERT_SHA256: 5c0acde89af0b7b7b7377692eeee96ba31a0eedf39692686433126e36cb84716
 
 jobs:
