@@ -1,0 +1,124 @@
+name: Build APK
+
+on:
+  push:
+    branches: ["feature/**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  EXPECTED_CERT_SHA256: 5c0acde89af0b7b7b7377692eeee96ba31a0eedf39692686433126e36cb84716
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY" || true
+          df -h /
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          lfs: true
+          fetch-depth: 1
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install Android SDK packages
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          SDK_PACKAGE=$(scripts/read-property.sh version.properties version.sdk_package)
+          BUILD_TOOLS=$(scripts/read-property.sh version.properties version.build_tools)
+          NDK=$(scripts/read-property.sh version.properties version.ndk_primary)
+          CMAKE=$(scripts/read-property.sh version.properties version.cmake)
+          echo "packages: platforms;$SDK_PACKAGE build-tools;$BUILD_TOOLS ndk;$NDK cmake;$CMAKE"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+            "platforms;$SDK_PACKAGE" \
+            "build-tools;$BUILD_TOOLS" \
+            "ndk;$NDK" \
+            "cmake;$CMAKE" \
+            "platform-tools"
+          ls "$SDK_ROOT"
+
+      - name: Install Rust toolchain
+        run: |
+          set -euo pipefail
+          scripts/setup-rust.sh
+          echo "RUST_DIR=$(rustup show home)" >> "$GITHUB_ENV"
+
+      - name: Restore stable debug keystore and write local.properties
+        env:
+          DEBUG_KEYSTORE_PKCS12_B64: ${{ secrets.DEBUG_KEYSTORE_PKCS12_B64 }}
+        run: |
+          set -euo pipefail
+          test -n "$DEBUG_KEYSTORE_PKCS12_B64"
+          echo "$DEBUG_KEYSTORE_PKCS12_B64" | base64 -d > "$RUNNER_TEMP/debug-keystore.p12"
+          cat > "$RUNNER_TEMP/keystore.properties" <<EOF
+          keystore.file=$RUNNER_TEMP/debug-keystore.p12
+          keystore.password=android
+          key.alias=debug
+          key.password=android
+          EOF
+          cat > local.properties <<EOF
+          sdk.dir=$ANDROID_SDK_ROOT
+          rust.dir=$RUST_DIR
+          keystore.file=$RUNNER_TEMP/keystore.properties
+          app.id=org.thunderdog.challegram.debug
+          app.name=Telegram X Debug
+          app.download_url=https://github.com/IranTSR/Telegram-X/releases
+          app.sources_url=https://github.com/IranTSR/Telegram-X
+          EOF
+          cat local.properties
+
+      - name: Build latest debug APK (arm64)
+        run: ./gradlew :app:assembleLatestDebug -Pabi=arm64 --stacktrace
+
+      - name: Verify APK
+        run: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk -name '*.apk' | head -1)"
+          test -n "$APK"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          ls -lh "$APK"
+          sha256sum "$APK"
+          APKSIGNER="$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)"
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          GOT="$(grep -i 'SHA-256 digest' certs.txt | head -1 | sed 's/.*: //' | tr -d ' :\r' | tr 'A-F' 'a-f')"
+          echo "cert sha256: $GOT"
+          test "$GOT" = "$EXPECTED_CERT_SHA256"
+          unzip -l "$APK" | grep -E "lib/arm64-v8a/.*\.so" | head -20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telegram-x-arm64-debug
+          path: ${{ env.APK }}
+
+      - name: Publish prerelease (tags only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="Telegram X fork (arm64, latest flavor, debug build, stable signing, installs side-by-side as org.thunderdog.challegram.debug). Changes: channel posts use bubbles by default (narrower, inset from both sides, like main Telegram; toggle in Settings > Appearance); 'Delete from cache' is in the main message menu and deletes immediately without confirmation. Uses upstream sample Telegram API credentials. Enable Autostart + unrestricted battery on HyperOS/MIUI."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" --prerelease --title "Telegram X $TAG" --notes "$NOTES"
+          fi

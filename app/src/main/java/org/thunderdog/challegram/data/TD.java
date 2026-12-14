@@ -4357,33 +4357,23 @@ public class TD {
     for (TdApi.File file : files) {
       totalSize += file.local.downloadedSize;
     }
-    final String size = Strings.buildSize(totalSize);
     final long totalSizeFinal = totalSize;
-    context.showOptions(Lang.getString(files.length == 1 ? R.string.DeleteFileHint : R.string.DeleteMultipleFilesHint), new int[]{R.id.btn_deleteFile, R.id.btn_cancel}, new String[]{Lang.getString(R.string.ClearX, size), Lang.getString(R.string.Cancel)}, new int[]{ViewController.OptionColor.RED, ViewController.OptionColor.NORMAL}, new int[]{R.drawable.baseline_delete_24, R.drawable.baseline_cancel_24}, (itemView, id) -> {
-      if (id == R.id.btn_deleteFile) {
-        TdlibManager.instance().player().stopPlaybackIfPlayingAnyOf(files);
-        context.context().closeFilePip(files);
-        for (TdApi.File file : files) {
-          final int[] signal = new int[1];
-          context.tdlib().client().send(new TdApi.DeleteFile(file.id), object -> {
-            signal[0]++;
-            if (signal[0] == files.length) {
-                /*long freedSize = 0;
-                for (TdApi.File file : files) {
-                  if (!TD.isFileLoaded(file)) {
-                    freedSize += file.local.downloadedSize;
-                  }
-                }*/
-              UI.showToast(Lang.getString(R.string.FreedX, Strings.buildSize(totalSizeFinal)), Toast.LENGTH_SHORT);
-            }
-          });
+    // Fork change: no confirmation dialog — tapping "Delete from cache"
+    // deletes the cached files immediately (toast still reports freed size).
+    TdlibManager.instance().player().stopPlaybackIfPlayingAnyOf(files);
+    context.context().closeFilePip(files);
+    for (TdApi.File file : files) {
+      final int[] signal = new int[1];
+      context.tdlib().client().send(new TdApi.DeleteFile(file.id), object -> {
+        signal[0]++;
+        if (signal[0] == files.length) {
+          UI.showToast(Lang.getString(R.string.FreedX, Strings.buildSize(totalSizeFinal)), Toast.LENGTH_SHORT);
         }
-        if (after != null) {
-          after.run();
-        }
-      }
-      return true;
-    });
+      });
+    }
+    if (after != null) {
+      after.run();
+    }
   }
 
   public static void saveFiles (BaseActivity context, List<DownloadedFile> files) {

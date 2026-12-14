@@ -298,7 +298,10 @@ public class TdlibSettingsManager implements CleanupStartupDelegate {
 
   public boolean forcePlainModeInChannels () {
     if (_forcePlainModeInChannels == null)
-      _forcePlainModeInChannels = Settings.instance().getBoolean(key(PLAIN_CHANNEL_KEY, tdlib.id()), true);
+      // Fork change: channel posts use bubbles (narrower, inset from both sides,
+      // like main Telegram) by default instead of plain full-width mode.
+      // Still toggleable in Settings > Appearance > ChatStyleBubblesChannel.
+      _forcePlainModeInChannels = Settings.instance().getBoolean(key(PLAIN_CHANNEL_KEY, tdlib.id()), false);
     return _forcePlainModeInChannels;
   }
 

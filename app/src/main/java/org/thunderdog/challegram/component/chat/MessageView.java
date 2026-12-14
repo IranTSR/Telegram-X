@@ -1061,14 +1061,12 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
           break;
         }
       }
-      if (hasFilesToRemove) {
-        if (isMore) {
-          ids.append(R.id.btn_deleteFile);
-          strings.append(R.string.DeleteFromCache);
-          icons.append(R.drawable.templarian_baseline_broom_24);
-        } else {
-          moreOptions++;
-        }
+      if (hasFilesToRemove && !isMore) {
+        // Fork change: "Delete from cache" lives in the main message menu,
+        // not hidden under "More".
+        ids.append(R.id.btn_deleteFile);
+        strings.append(R.string.DeleteFromCache);
+        icons.append(R.drawable.templarian_baseline_broom_24);
       }
     }
 
