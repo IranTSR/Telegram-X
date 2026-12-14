@@ -42,18 +42,18 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
           echo "sdkmanager: $SDKMANAGER"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          ( set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null ) || true
           SDK_PACKAGE=$(scripts/read-property.sh version.properties version.sdk_package)
           BUILD_TOOLS=$(scripts/read-property.sh version.properties version.build_tools)
           NDK=$(scripts/read-property.sh version.properties version.ndk_primary)
           CMAKE=$(scripts/read-property.sh version.properties version.cmake)
           echo "packages: platforms;$SDK_PACKAGE build-tools;$BUILD_TOOLS ndk;$NDK cmake;$CMAKE"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
+          ( set +o pipefail; yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install \
             "platforms;$SDK_PACKAGE" \
             "build-tools;$BUILD_TOOLS" \
             "ndk;$NDK" \
             "cmake;$CMAKE" \
-            "platform-tools"
+            "platform-tools" )
           ls "$SDK_ROOT"
 
       - name: Install Rust toolchain
@@ -85,6 +85,14 @@ jobs:
           app.sources_url=https://github.com/IranTSR/Telegram-X
           EOF
           cat local.properties
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('**/*.gradle.kts', 'gradle/libs.versions.toml', 'version.properties') }}
+          restore-keys: gradle-
 
       - name: Build latest debug APK (arm64)
         run: ./gradlew :app:assembleLatestDebug -Pabi=arm64 --stacktrace
